@@ -3,7 +3,7 @@ seed: 42
 split_seed: 42
 partition_mode: hospital_first
 run_name: ham10000_efficientnetv2_s_384_centralized
-model_name: efficientnetv2_s.in21k_ft_in1k
+model_name: tf_efficientnetv2_s.in21k_ft_in1k
 use_metadata: true
 decision_metric: accuracy
 decision_accuracy_loss_cap: 0.01
