@@ -46,37 +46,28 @@ class GeMPool(nn.Module):
 
 
 class TimmMetadataClassifier(nn.Module):
-    """Attach metadata and optional feature-map CBAM to a timm image model."""
+    """Attach the project's approved age/sex/site MLP to a timm image model."""
     def __init__(self, backbone: nn.Module, num_classes: int, metadata_dim: int,
-                 hidden_dim: int, dropout: float, use_cbam: bool = False) -> None:
+                 hidden_dim: int, dropout: float) -> None:
         super().__init__()
         self.backbone = backbone
         feature_dim = int(backbone.num_features)
-        self.attention = CBAM(feature_dim) if use_cbam else nn.Identity()
-        self.metadata_encoder = (
-            nn.Sequential(nn.Linear(metadata_dim, 64), nn.LayerNorm(64), nn.Hardswish())
-            if metadata_dim else None
+        self.metadata_encoder = nn.Sequential(
+            nn.Linear(metadata_dim, 64), nn.LayerNorm(64), nn.Hardswish()
         )
         self.classifier = nn.Sequential(
-            nn.Linear(feature_dim + (64 if metadata_dim else 0), hidden_dim), nn.LayerNorm(hidden_dim),
+            nn.Linear(feature_dim + 64, hidden_dim), nn.LayerNorm(hidden_dim),
             nn.Hardswish(), nn.Dropout(dropout), nn.Linear(hidden_dim, num_classes),
         )
 
     def forward(self, images: torch.Tensor, metadata: torch.Tensor | None = None) -> torch.Tensor:
         if metadata is None:
-            if self.metadata_encoder is not None:
-                raise ValueError("This model requires age/sex/site metadata inputs")
+            raise ValueError("This model requires age/sex/site metadata inputs")
         features = self.backbone.forward_features(images)
-        if not isinstance(self.attention, nn.Identity):
-            if features.ndim != 4:
-                raise ValueError("CBAM requires a 4D CNN feature map from the timm backbone")
-            features = self.attention(features)
         features = self.backbone.forward_head(features, pre_logits=True)
         if features.ndim > 2:
             features = torch.flatten(features, 1)
-        if self.metadata_encoder is not None:
-            features = torch.cat((features, self.metadata_encoder(metadata)), dim=1)
-        return self.classifier(features)
+        return self.classifier(torch.cat((features, self.metadata_encoder(metadata)), dim=1))
 
 
 class AttentionMobileNetV3(nn.Module):
@@ -182,14 +173,15 @@ def build_model(num_classes: int, pretrained: bool = True, use_cbam: bool = True
                 f"Model '{model_name}' is unavailable in timm {timm.__version__}. "
                 "Upgrade timm and confirm that the model name is registered."
             )
-        if metadata_dim or use_cbam:
+        if use_cbam:
+            warnings.warn("CBAM is specific to the MobileNetV3 wrapper; the timm model uses its native head.", stacklevel=2)
+        if metadata_dim:
             backbone = timm.create_model(
                 model_name, pretrained=pretrained, num_classes=0,
                 drop_rate=classifier_dropout, drop_path_rate=drop_path_rate,
             )
             return TimmMetadataClassifier(
                 backbone, num_classes, metadata_dim, classifier_hidden_dim, classifier_dropout,
-                use_cbam=use_cbam,
             )
         return timm.create_model(
             model_name,
