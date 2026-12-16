@@ -93,7 +93,10 @@ def main() -> None:
 
     age_column = next((name for name in ("age_approx", "age") if name in metadata.columns), None)
     sex_column = "sex" if "sex" in metadata.columns else None
-    site_column = next((name for name in ("anatom_site_general", "site") if name in metadata.columns), None)
+    site_column = next(
+        (name for name in ("anatom_site_general", "anatom_site_1", "site") if name in metadata.columns),
+        None,
+    )
     metadata["age"] = pd.to_numeric(metadata[age_column], errors="coerce") if age_column else float("nan")
     metadata["sex"] = metadata[sex_column].fillna("unknown") if sex_column else "unknown"
     metadata["site"] = metadata[site_column].fillna("unknown") if site_column else "unknown"
