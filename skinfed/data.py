@@ -199,7 +199,6 @@ def _split_indices(frame: pd.DataFrame, train: float, val: float, seed: int) -> 
 def _assign_groups_to_hospitals(
     frame: pd.DataFrame, clients: int, alpha: float, seed: int,
     min_groups_per_class_per_hospital: int = 3,
-    balance_hospital_sizes: bool = False,
 ) -> list[np.ndarray]:
     """Assign every patient/lesion group to exactly one simulated hospital."""
     rng = np.random.default_rng(seed)
@@ -212,64 +211,6 @@ def _assign_groups_to_hospitals(
     )
     class_names = sorted(frame.label.astype(str).unique().tolist())
     hospitals: list[list[str]] = [[] for _ in range(clients)]
-    if balance_hospital_sizes:
-        # Keep whole patient/lesion groups together while steering total image
-        # counts toward equal hospital sizes. Per-class Dirichlet preferences
-        # retain non-IID label mixes; a load penalty prevents large clients.
-        group_sizes = group_frame.groupby("group").size().to_dict()
-        target_images = len(frame) / clients
-        preferences = {
-            int(cls): rng.dirichlet(np.repeat(alpha, clients))
-            for cls in sorted(group_labels.unique())
-        }
-        assigned: set[str] = set()
-
-        # Reserve the configured minimum number of groups per class/client
-        # where the class has enough groups, preserving the existing safeguard.
-        for cls in sorted(group_labels.unique()):
-            class_groups = group_labels.index[group_labels.to_numpy() == cls].to_numpy().copy()
-            rng.shuffle(class_groups)
-            feasible_minimum = min(min_groups_per_class_per_hospital, len(class_groups) // clients)
-            if feasible_minimum == 0:
-                warnings.warn(
-                    f"Class {class_names[int(cls)]} has {len(class_groups)} lesion/patient groups; "
-                    f"cannot meet the requested minimum of {min_groups_per_class_per_hospital} "
-                    f"per hospital across {clients} hospitals.",
-                    RuntimeWarning, stacklevel=2,
-                )
-                continue
-            for group in class_groups[: feasible_minimum * clients]:
-                hospital = min(
-                    range(clients),
-                    key=lambda index: (
-                        len([g for g in hospitals[index] if group_labels[g] == cls]),
-                        len(hospitals[index]) / max(target_images, 1),
-                        -preferences[int(cls)][index],
-                    ),
-                )
-                hospitals[hospital].append(str(group))
-                assigned.add(str(group))
-
-        remaining_groups = [group for group in group_labels.index if str(group) not in assigned]
-        # Large groups first reduces the size imbalance caused by indivisible
-        # lesions. Random tie-breaking keeps the split reproducible by seed.
-        rng.shuffle(remaining_groups)
-        remaining_groups.sort(key=lambda group: group_sizes[group], reverse=True)
-        image_loads = np.array([sum(group_sizes[g] for g in groups) for groups in hospitals], dtype=float)
-        for group in remaining_groups:
-            cls = int(group_labels[group])
-            size = group_sizes[group]
-            # Soft capacity plus class preference: strongly loaded hospitals
-            # become less likely, while Dirichlet preferences preserve skew.
-            log_scores = np.log(np.maximum(preferences[cls], 1e-12)) - 6.0 * (image_loads / max(target_images, 1))
-            best = np.flatnonzero(log_scores == log_scores.max())
-            hospital = int(rng.choice(best))
-            hospitals[hospital].append(str(group))
-            image_loads[hospital] += size
-        sizes = [sum(group_sizes[group] for group in groups) for groups in hospitals]
-        print(f"Balanced hospital allocation (images; target≈{target_images:.0f}): {sizes}")
-        return [np.flatnonzero(np.isin(group_values, groups)) for groups in hospitals]
-
     for cls in sorted(group_labels.unique()):
         groups = group_labels.index[group_labels.to_numpy() == cls].to_numpy().copy()
         rng.shuffle(groups)
@@ -303,7 +244,6 @@ def _assign_groups_to_hospitals(
 def make_federated_splits(
     frame: pd.DataFrame, clients: int, alpha: float, train: float, val: float, seed: int,
     min_groups_per_class_per_hospital: int = 3,
-    balance_hospital_sizes: bool = False,
 ):
     """Create non-IID hospital train/validation/test subsets plus combined indices.
 
@@ -312,7 +252,7 @@ def make_federated_splits(
     Hospital membership is simulated unless the manifest supplies institution IDs.
     """
     hospital_indices = _assign_groups_to_hospitals(
-        frame, clients, alpha, seed, min_groups_per_class_per_hospital, balance_hospital_sizes
+        frame, clients, alpha, seed, min_groups_per_class_per_hospital
     )
     client_train, client_val, client_test = [], [], []
     for hospital, indices in enumerate(hospital_indices):

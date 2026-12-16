@@ -23,7 +23,6 @@ class TrainConfig:
     freeze_early_stages: int = 0
     server_momentum: float = 0.0
     min_groups_per_class_per_hospital: int = 3
-    balance_hospital_sizes: bool = False
     clients: int = 3
     dirichlet_alpha: float = 1.0
     rounds: int = 30

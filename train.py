@@ -89,21 +89,8 @@ def main():
         client_names = [f"hospital_{i + 1}" for i in range(config.clients)]
         client_indices, client_val_indices, client_test_indices, val_indices, test_indices = make_federated_splits(
             frame, config.clients, config.dirichlet_alpha, config.train_fraction, config.val_fraction,
-            config.split_seed, config.min_groups_per_class_per_hospital, config.balance_hospital_sizes,
+            config.split_seed, config.min_groups_per_class_per_hospital,
         )
-    if config.balance_hospital_sizes:
-        image_counts = pd.DataFrame(
-            {
-                client_names[i]: {
-                    "train": len(client_indices[i]),
-                    "validation": len(client_val_indices[i]),
-                    "test": len(client_test_indices[i]),
-                }
-                for i in range(config.clients)
-            }
-        )
-        print("Hospital image counts by split (group-preserving; counts may differ slightly):")
-        print(image_counts.to_string())
     output = Path(args.output) / config.run_name; output.mkdir(parents=True, exist_ok=True)
     save_config(config, output / "config.yaml")
     (output / "class_names.json").write_text(json.dumps(class_names, indent=2), encoding="utf-8")
