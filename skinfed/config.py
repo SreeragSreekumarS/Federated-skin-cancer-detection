@@ -23,6 +23,7 @@ class TrainConfig:
     freeze_early_stages: int = 0
     server_momentum: float = 0.0
     min_groups_per_class_per_hospital: int = 3
+    min_groups_per_hospital: int = 1
     clients: int = 3
     dirichlet_alpha: float = 1.0
     rounds: int = 30
@@ -108,6 +109,8 @@ class TrainConfig:
             raise ValueError("normalization_std values must be positive")
         if self.min_groups_per_class_per_hospital < 1:
             raise ValueError("min_groups_per_class_per_hospital must be at least 1")
+        if self.min_groups_per_hospital < 1:
+            raise ValueError("min_groups_per_hospital must be at least 1")
         if self.client_logit_adjustment_strength < 0:
             raise ValueError("client_logit_adjustment_strength must be non-negative")
         if not 0 < self.balanced_sampling_power <= 1:

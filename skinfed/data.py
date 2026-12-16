@@ -196,19 +196,41 @@ def _split_indices(frame: pd.DataFrame, train: float, val: float, seed: int) -> 
         return train_idx, holdout_idx[val_rel], holdout_idx[test_rel]
 
 
+def _group_partition_labels(frame: pd.DataFrame) -> pd.Series:
+    """Give each group a partition label without hiding rare binary positives.
+
+    For binary tasks, a patient/lesion group is assigned to the minority class
+    for hospital allocation if it contains any minority-class image. This does
+    not relabel images; it only makes positive-bearing groups visible when
+    constructing non-IID clients. Multiclass tasks retain majority-label
+    assignment.
+    """
+    labels = frame.target.to_numpy()
+    groups = frame.patient_id.astype(str).to_numpy()
+    grouped = pd.DataFrame({"group": groups, "label": labels}).groupby("group")["label"]
+    class_counts = pd.Series(labels).value_counts().sort_values()
+    if len(class_counts) == 2:
+        minority_label = class_counts.index[0]
+        majority_label = class_counts.index[-1]
+        return grouped.agg(
+            lambda values: int(minority_label)
+            if bool((values == minority_label).any())
+            else int(majority_label)
+        )
+    return grouped.agg(lambda values: int(values.value_counts().sort_index().idxmax()))
+
+
 def _assign_groups_to_hospitals(
     frame: pd.DataFrame, clients: int, alpha: float, seed: int,
     min_groups_per_class_per_hospital: int = 3,
+    min_groups_per_hospital: int = 1,
 ) -> list[np.ndarray]:
     """Assign every patient/lesion group to exactly one simulated hospital."""
     rng = np.random.default_rng(seed)
     labels = frame.target.to_numpy()
     group_values = frame.patient_id.astype(str).to_numpy()
     group_frame = pd.DataFrame({"group": group_values, "label": labels})
-    # A group's majority label drives non-IID allocation; tie-breaking is stable.
-    group_labels = group_frame.groupby("group")["label"].agg(
-        lambda values: int(values.value_counts().sort_index().idxmax())
-    )
+    group_labels = _group_partition_labels(frame)
     class_names = sorted(frame.label.astype(str).unique().tolist())
     hospitals: list[list[str]] = [[] for _ in range(clients)]
     for cls in sorted(group_labels.unique()):
@@ -231,19 +253,29 @@ def _assign_groups_to_hospitals(
         cuts = np.cumsum(counts)[:-1]
         for hospital, shard in enumerate(np.split(groups, cuts)):
             hospitals[hospital].extend(shard.tolist())
-    # Ensure each simulated hospital has groups available for downstream splits.
-    empty = [hospital for hospital, groups in enumerate(hospitals) if not groups]
-    for hospital in empty:
+    # Prevent a highly skewed Dirichlet draw from creating a shard too small
+    # to make three patient-grouped splits.
+    available = sum(len(groups) for groups in hospitals)
+    achievable_minimum = min(min_groups_per_hospital, available // clients)
+    if achievable_minimum < min_groups_per_hospital:
+        warnings.warn(
+            f"Only {available} patient/lesion groups are available for {clients} hospitals; "
+            f"cannot guarantee {min_groups_per_hospital} groups per hospital.",
+            RuntimeWarning, stacklevel=2,
+        )
+    while any(len(groups) < achievable_minimum for groups in hospitals):
+        recipient = min(range(clients), key=lambda candidate: len(hospitals[candidate]))
         donor = max(range(clients), key=lambda candidate: len(hospitals[candidate]))
-        if len(hospitals[donor]) < 4:
+        if len(hospitals[donor]) <= achievable_minimum:
             raise ValueError("Not enough patient/lesion groups to assign every hospital and create three splits")
-        hospitals[hospital].append(hospitals[donor].pop())
+        hospitals[recipient].append(hospitals[donor].pop())
     return [np.flatnonzero(np.isin(group_values, groups)) for groups in hospitals]
 
 
 def make_federated_splits(
     frame: pd.DataFrame, clients: int, alpha: float, train: float, val: float, seed: int,
     min_groups_per_class_per_hospital: int = 3,
+    min_groups_per_hospital: int = 1,
 ):
     """Create non-IID hospital train/validation/test subsets plus combined indices.
 
@@ -252,7 +284,7 @@ def make_federated_splits(
     Hospital membership is simulated unless the manifest supplies institution IDs.
     """
     hospital_indices = _assign_groups_to_hospitals(
-        frame, clients, alpha, seed, min_groups_per_class_per_hospital
+        frame, clients, alpha, seed, min_groups_per_class_per_hospital, min_groups_per_hospital
     )
     client_train, client_val, client_test = [], [], []
     for hospital, indices in enumerate(hospital_indices):
@@ -274,8 +306,8 @@ def make_federated_splits(
                 if previous != (hospital, split_name):
                     raise RuntimeError(f"Patient/lesion group {group!r} crosses a hospital or split boundary")
 
-    group_labels = frame.groupby(frame.patient_id.astype(str))["label"].agg(
-        lambda values: str(values.astype(str).value_counts().sort_index().idxmax())
+    group_labels = _group_partition_labels(frame).map(
+        {index: name for index, name in enumerate(sorted(frame.label.astype(str).unique().tolist()))}
     )
     class_names = sorted(frame.label.astype(str).unique().tolist())
     rows = []

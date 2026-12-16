@@ -12,6 +12,7 @@ class_weighting: none
 preserve_melanoma_sensitivity: false
 aggregation_weighting: samples
 min_groups_per_class_per_hospital: 3
+min_groups_per_hospital: 10
 clients: 3
 dirichlet_alpha: 0.5
 rounds: 50

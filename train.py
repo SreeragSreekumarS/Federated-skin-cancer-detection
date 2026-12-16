@@ -89,7 +89,7 @@ def main():
         client_names = [f"hospital_{i + 1}" for i in range(config.clients)]
         client_indices, client_val_indices, client_test_indices, val_indices, test_indices = make_federated_splits(
             frame, config.clients, config.dirichlet_alpha, config.train_fraction, config.val_fraction,
-            config.split_seed, config.min_groups_per_class_per_hospital,
+            config.split_seed, config.min_groups_per_class_per_hospital, config.min_groups_per_hospital,
         )
     output = Path(args.output) / config.run_name; output.mkdir(parents=True, exist_ok=True)
     save_config(config, output / "config.yaml")
