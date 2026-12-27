@@ -280,3 +280,27 @@ python tools/preview_preprocessing.py \
 ```
 
 Open `runs/preprocessing_preview/preprocessing_contact_sheet.png`. Each effect is forced separately so it is easy to inspect; training applies the enabled effects stochastically. The accuracy config enables enhancement operations (auto-contrast p=0.10, sharpness p=0.10, equalization p=0.05) and hair removal p=0.15. The current multi-scale config has those operations disabled (`image_enhancement: false`, `hair_removal_probability: 0.0`, `color_constancy: false`), so choose the config from the run whose preprocessing you want to inspect. Hair removal requires `opencv-python-headless`.
+
+## Rare-class comparison and confidence intervals
+
+For HAM10000, the EfficientNetV2-S profiles below keep the same lesion-grouped split and training recipe. Each changes only the balancing option; use the same seed for a controlled comparison:
+
+```bash
+python train.py --manifest data/HAM10000/ham10000_metadata_manifest.csv --config config/ham10000_efficientnetv2_s_384_macro_f1_control.yaml
+python train.py --manifest data/HAM10000/ham10000_metadata_manifest.csv --config config/ham10000_efficientnetv2_s_384_macro_f1_sampling_075.yaml
+python train.py --manifest data/HAM10000/ham10000_metadata_manifest.csv --config config/ham10000_efficientnetv2_s_384_macro_f1_inverse_frequency.yaml
+```
+
+All three select checkpoints and validation decision rules by macro-F1. The sampling profile uses `balanced_sampling_power: 0.75`; the inverse-frequency profile turns sampling off and uses `class_weighting: inverse_frequency`. Avoid combining both in this comparison because their effects would be confounded.
+
+Create 95% patient/lesion-group bootstrap intervals and per-class precision, recall, and F1 tables from saved predictions:
+
+```bash
+python tools/report_run_metrics.py \
+  --run runs/ham10000_efficientnetv2_s_384_macro_f1_control \
+  --run runs/ham10000_efficientnetv2_s_384_macro_f1_sampling_075 \
+  --run runs/ham10000_efficientnetv2_s_384_macro_f1_inverse_frequency \
+  --output-prefix runs/ham10000_rareclass_report
+```
+
+This writes `ham10000_rareclass_report_headline.csv` (accuracy, balanced accuracy, macro-F1 and 95% intervals) and `ham10000_rareclass_report_per_class.csv` (per-class precision, recall and F1 with intervals). New prediction files retain patient IDs so bootstrap resampling keeps each patient's images together. Older prediction files without those IDs use image-level bootstrap and are labeled as such in the report.

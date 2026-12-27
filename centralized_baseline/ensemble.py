@@ -34,8 +34,6 @@ def main() -> None:
     for checkpoint_path in args.checkpoint:
         run_dir = Path(checkpoint_path).resolve().parent
         config = load_config(run_dir / "config.yaml")
-        if config.model_name != "mobilenet_v3_large" or config.image_size != 320:
-            raise ValueError("This ensemble is reserved for matching MobileNetV3 320px checkpoints")
         if configs and (
             config.use_metadata != configs[0].use_metadata
             or config.partition_mode != configs[0].partition_mode
@@ -113,6 +111,7 @@ def main() -> None:
     pd.DataFrame(matrix, index=class_names, columns=class_names).to_csv(output / "confusion_matrix.csv")
     pd.DataFrame(raw_matrix, index=class_names, columns=class_names).to_csv(output / "confusion_matrix_raw_argmax.csv")
     np.savez_compressed(output / "test_predictions.npz", class_names=np.asarray(class_names), targets=test_targets,
+                        group_ids=reference_assignments.loc[reference_assignments.split == "test", "patient_id"].astype(str).to_numpy(),
                         raw_probabilities=raw_probabilities, raw_predictions=raw_predictions,
                         probabilities=probabilities, predicted_labels=predicted_labels)
     print(f"Ensemble results saved to: {output}")

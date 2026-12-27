@@ -5,9 +5,9 @@ partition_mode: hospital_first
 run_name: ham10000_efficientnetv2_s_384_rareclass
 model_name: tf_efficientnetv2_s.in21k_ft_in1k
 use_metadata: true
-decision_metric: balanced_accuracy
+decision_metric: macro_f1
 decision_accuracy_loss_cap: 0.03
-checkpoint_metric: accuracy
+checkpoint_metric: macro_f1
 class_weighting: none
 preserve_melanoma_sensitivity: false
 aggregation_weighting: samples
@@ -55,7 +55,7 @@ image_enhancement: true
 hair_removal_probability: 0.0
 color_constancy: false
 balanced_sampling: true
-balanced_sampling_power: 0.5
+balanced_sampling_power: 0.75
 client_logit_adjustment_strength: 0.0
 cache_resized_images: true
 batchnorm_policy: freeze_stats
