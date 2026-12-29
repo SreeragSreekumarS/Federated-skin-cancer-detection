@@ -147,7 +147,28 @@ python -m centralized_baseline.ensemble --manifest data/HAM10000/ham10000_metada
 python tools/summarize_seed_runs.py --run runs/centralized/ham10000_v3_320_no_cbam_seed42 --run runs/centralized/ham10000_v3_320_no_cbam_seed123 --run runs/centralized/ham10000_v3_320_no_cbam_seed2026 --output runs/ham10000_v3_seed_summary.csv
 ```
 
-The ensemble accepts MobileNetV3 320px checkpoints, verifies that saved group splits and label order match, applies each member's configured 8-view TTA, averages logits, selects its decision rule on validation predictions, and reports raw and selected test metrics. Mean ± sample standard deviation across independent training seeds is written by the summary tool.
+The ensemble verifies that saved group splits and label order match, applies each member's configured TTA, temperature-calibrates each member on the shared validation split, averages probabilities, and selects the final decision rule on validation predictions. It accepts different supported backbones when their class order, metadata setting, partition mode, and decision metric agree.
+
+## EfficientNetV2-S + ConvNeXt ensemble
+
+The matched HAM10000 profiles below use the same lesion-grouped split (`split_seed: 42`) and training recipe; only the backbone changes. Run three training seeds for each architecture, then combine all six best checkpoints. This uses the same held-out test patients for both models and the ensemble:
+
+```bash
+python tools/run_seed_sweep.py --mode federated --manifest data/HAM10000/ham10000_metadata_manifest.csv --config config/ham10000_efficientnetv2_s_384_ensemble.yaml --seeds 42 123 2026
+python tools/run_seed_sweep.py --mode federated --manifest data/HAM10000/ham10000_metadata_manifest.csv --config config/ham10000_convnext_tiny_384_ensemble.yaml --seeds 42 123 2026
+python -m centralized_baseline.ensemble --manifest data/HAM10000/ham10000_metadata_manifest.csv \
+  --checkpoint runs/ham10000_efficientnetv2_s_384_ensemble_seed42/best_model.pt \
+  --checkpoint runs/ham10000_efficientnetv2_s_384_ensemble_seed123/best_model.pt \
+  --checkpoint runs/ham10000_efficientnetv2_s_384_ensemble_seed2026/best_model.pt \
+  --checkpoint runs/ham10000_convnext_tiny_384_ensemble_seed42/best_model.pt \
+  --checkpoint runs/ham10000_convnext_tiny_384_ensemble_seed123/best_model.pt \
+  --checkpoint runs/ham10000_convnext_tiny_384_ensemble_seed2026/best_model.pt \
+  --output runs/ham10000_effnet_convnext_6model_ensemble
+python tools/report_run_metrics.py --run runs/ham10000_effnet_convnext_6model_ensemble \
+  --output-prefix runs/ham10000_effnet_convnext_ensemble_report
+```
+
+For the two model seed summaries, run `tools/summarize_seed_runs.py` once with the three EfficientNet run directories and once with the three ConvNeXt run directories. Compare melanoma ROC-AUC/AP and the ROC curves as ranking measures, alongside sensitivity and false-positive behavior. A higher AUC does not guarantee fewer false alarms at every sensitivity; that requires the ROC curve to dominate at the operating point. The ensemble is evaluated once on the held-out test split after validation calibration and selection.
 
 ## Final metadata-enabled V3 profiles and federated comparison
 

@@ -1,4 +1,4 @@
-"""Evaluate an ensemble of centralized checkpoints on their shared held-out split."""
+"""Evaluate a heterogeneous model/checkpoint ensemble on a shared held-out split."""
 from __future__ import annotations
 
 import argparse
@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from skinfed.calibration import apply_decision_rule, select_decision_rule
+from skinfed.calibration import apply_decision_rule, fit_temperature, select_decision_rule
 from skinfed.config import load_config
 from skinfed.data import METADATA_FEATURE_DIM, cache_resized_images, read_manifest
 from skinfed.federated import predict_logits
@@ -18,9 +18,10 @@ from skinfed.model import build_model
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Calibrate and evaluate a centralized checkpoint ensemble")
+    parser = argparse.ArgumentParser(description="Calibrate and evaluate a shared-split checkpoint ensemble")
     parser.add_argument("--manifest", required=True)
-    parser.add_argument("--checkpoint", action="append", required=True, help="Repeat for each run's best_model.pt (3–5 recommended)")
+    parser.add_argument("--checkpoint", action="append", required=True,
+                        help="Repeat for each compatible run's best_model.pt (same split and class order required)")
     parser.add_argument("--output", default="runs/centralized_ensemble")
     args = parser.parse_args()
     if len(args.checkpoint) < 2:
@@ -74,7 +75,7 @@ def main() -> None:
         models.append((model, run_frame, config))
         configs.append(config)
 
-    val_logits, test_logits = [], []
+    val_probabilities, test_probabilities = [], []
     val_targets = test_targets = None
     for model, run_frame, config in models:
         val, y_val = predict_logits(model, run_frame, split_data["validation"], config, device)
@@ -82,11 +83,19 @@ def main() -> None:
         if val_targets is not None and (not np.array_equal(val_targets, y_val) or not np.array_equal(test_targets, y_test)):
             raise ValueError("Target order differs between ensemble members")
         val_targets, test_targets = y_val, y_test
-        val_logits.append(val)
-        test_logits.append(test)
+        # Calibrate members separately before averaging. EfficientNet and
+        # ConvNeXt can produce logits on different scales, so raw logit
+        # averaging can let one architecture dominate the ensemble.
+        temperature = fit_temperature(val, y_val)
+        val_probabilities.append(torch.softmax(torch.as_tensor(val) / temperature, dim=1).numpy())
+        test_probabilities.append(torch.softmax(torch.as_tensor(test) / temperature, dim=1).numpy())
 
-    mean_val_logits = np.mean(val_logits, axis=0)
-    mean_test_logits = np.mean(test_logits, axis=0)
+    mean_val_probabilities = np.mean(val_probabilities, axis=0)
+    mean_test_probabilities = np.mean(test_probabilities, axis=0)
+    # The decision-rule helper accepts logits. Log of the mean probability
+    # distribution preserves the ensemble ranking and sums back to that mean.
+    mean_val_logits = np.log(np.clip(mean_val_probabilities, 1e-12, 1.0))
+    mean_test_logits = np.log(np.clip(mean_test_probabilities, 1e-12, 1.0))
     train_rows = reference_assignments[reference_assignments.split == "train"]
     target_map = {name: index for index, name in enumerate(class_names)}
     train_counts = train_rows.label.astype(str).map(target_map).value_counts().reindex(
@@ -98,7 +107,7 @@ def main() -> None:
         preserve_melanoma_sensitivity=configs[0].preserve_melanoma_sensitivity,
         accuracy_loss_cap=configs[0].decision_accuracy_loss_cap,
     )
-    raw_probabilities = torch.softmax(torch.from_numpy(mean_test_logits), dim=1).numpy()
+    raw_probabilities = mean_test_probabilities
     raw_predictions = mean_test_logits.argmax(axis=1)
     raw_metrics, raw_matrix = classification_metrics(test_targets, raw_probabilities, class_names, raw_predictions)
     probabilities, predicted_labels = apply_decision_rule(mean_test_logits, decision, class_names)
