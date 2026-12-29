@@ -225,7 +225,7 @@ def main():
     prediction_payload = {
         "class_names": np.asarray(class_names),
         "combined_targets": test_targets,
-        "combined_group_ids": frame.iloc[test_indices].patient_id.astype(str).to_numpy(),
+        "combined_group_ids": frame.iloc[test_indices].patient_id.astype(str).to_numpy(dtype="U"),
         "combined_raw_probabilities": raw_test_probabilities,
         "combined_raw_predictions": raw_test_predictions,
         "combined_probabilities": test_probabilities,
@@ -254,7 +254,7 @@ def main():
         hospital_matrices[f"hospital_{hospital}"] = hospital_matrix
         prediction_key = f"source_{client_names[hospital - 1]}" if config.partition_mode == "source" else f"hospital_{hospital}"
         prediction_payload[f"{prediction_key}_targets"] = hospital_targets
-        prediction_payload[f"{prediction_key}_group_ids"] = frame.iloc[indices].patient_id.astype(str).to_numpy()
+        prediction_payload[f"{prediction_key}_group_ids"] = frame.iloc[indices].patient_id.astype(str).to_numpy(dtype="U")
         prediction_payload[f"{prediction_key}_raw_probabilities"] = hospital_raw_probabilities
         prediction_payload[f"{prediction_key}_raw_predictions"] = hospital_raw_predictions
         prediction_payload[f"{prediction_key}_probabilities"] = hospital_probabilities

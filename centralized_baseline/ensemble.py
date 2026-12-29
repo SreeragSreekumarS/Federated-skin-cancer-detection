@@ -111,7 +111,7 @@ def main() -> None:
     pd.DataFrame(matrix, index=class_names, columns=class_names).to_csv(output / "confusion_matrix.csv")
     pd.DataFrame(raw_matrix, index=class_names, columns=class_names).to_csv(output / "confusion_matrix_raw_argmax.csv")
     np.savez_compressed(output / "test_predictions.npz", class_names=np.asarray(class_names), targets=test_targets,
-                        group_ids=reference_assignments.loc[reference_assignments.split == "test", "patient_id"].astype(str).to_numpy(),
+                        group_ids=reference_assignments.loc[reference_assignments.split == "test", "patient_id"].astype(str).to_numpy(dtype="U"),
                         raw_probabilities=raw_probabilities, raw_predictions=raw_predictions,
                         probabilities=probabilities, predicted_labels=predicted_labels)
     print(f"Ensemble results saved to: {output}")

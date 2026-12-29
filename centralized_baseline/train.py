@@ -336,7 +336,7 @@ def main() -> None:
     predictions: dict[str, np.ndarray] = {
         "class_names": np.asarray(class_names),
         "targets": targets,
-        "group_ids": frame.iloc[test_indices].patient_id.astype(str).to_numpy(),
+        "group_ids": frame.iloc[test_indices].patient_id.astype(str).to_numpy(dtype="U"),
         "raw_probabilities": raw_probabilities,
         "raw_predictions": raw_predictions,
         "calibrated_probabilities": probabilities,
